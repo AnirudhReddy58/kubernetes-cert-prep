@@ -67,10 +67,24 @@
   const CERTS = window.CERTS.map(buildCert);
   const certById = (id) => CERTS.find((c) => c.id === id);
 
+  /* ---------- version info and problem reports ---------- */
+  const ABOUT = { app: "2026.12.2", k8s: "v1.34", updated: "December 2026",
+    repo: "https://github.com/AnirudhReddy58/kubernetes-cert-prep", curriculum: "https://github.com/cncf/curriculum" };
+  // A link that opens a pre-filled GitHub issue for one piece of content.
+  function reportLink(kind, id, title, extra) {
+    const body = [`**Where:** ${C.name} ${kind} \`${id}\``, `**Title:** ${title}`, extra ? `**Detail:** ${extra}` : "",
+      `**App version:** ${ABOUT.app} (content for Kubernetes ${ABOUT.k8s})`, "", "**What's wrong?**", "", "", "**What should it say or do instead?**", ""]
+      .filter((l, i) => l !== "" || i > 3).join("\n");
+    const url = `${ABOUT.repo}/issues/new?title=${encodeURIComponent(`[${C.name}] ${kind}: ${title}`)}&body=${encodeURIComponent(body)}`;
+    return `<a class="report small" href="${url}" target="_blank" rel="noopener" title="Opens a GitHub issue (needs a GitHub account)">⚑ Report a problem</a>`;
+  }
+  const versionLine = () => `<p class="version-line small muted">Written for Kubernetes ${ABOUT.k8s} · Content updated ${ABOUT.updated} ·
+    <a href="${ABOUT.curriculum}" target="_blank" rel="noopener">Check the current exam version</a></p>`;
+
   /* ---------- persistence ---------- */
   const app = document.getElementById("app");
   const STORE_KEY = "cka-prep-v1";
-  const defaultState = () => ({ cert: "cka", known: {}, quiz: {}, labs: {}, exams: [], lessons: {} });
+  const defaultState = () => ({ cert: "cka", known: {}, quiz: {}, labs: {}, exams: [], lessons: {}, srs: {}, activity: {}, plan: {}, px: {} });
   let state;
   try {
     state = Object.assign(defaultState(), JSON.parse(localStorage.getItem(STORE_KEY) || "{}"));
@@ -79,6 +93,45 @@
   }
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } };
   let C = certById(state.cert) || certById("cka");
+
+  /* ---------- daily activity, streaks ---------- */
+  const DAY = 86400000;
+  const dayKey = (t) => new Date(t === undefined ? Date.now() : t).toLocaleDateString("en-CA");   // YYYY-MM-DD, local time
+  const startOfDay = (t) => { const d = new Date(t === undefined ? Date.now() : t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  function bump(kind, n) {
+    const k = dayKey();
+    const a = (state.activity[k] = state.activity[k] || {});
+    a[kind] = (a[kind] || 0) + (n || 1);
+    const cutoff = dayKey(Date.now() - 120 * DAY);
+    Object.keys(state.activity).forEach((d) => { if (d < cutoff) delete state.activity[d]; });
+  }
+  const today = () => state.activity[dayKey()] || {};
+  function streak() {
+    let n = 0, t = Date.now();
+    if (!state.activity[dayKey(t)]) t -= DAY;            // today not started yet: count up to yesterday
+    while (state.activity[dayKey(t)]) { n++; t -= DAY; }
+    return n;
+  }
+
+  /* ---------- spaced repetition (Leitner boxes) ---------- */
+  const SRS_DAYS = [0, 1, 3, 7, 16, 35];
+  const isDue = (card, now) => { const r = state.srs[card.id]; return !r || r.due <= (now || Date.now()); };
+  const dueCards = (cert) => (cert || C).flashcards.filter((c) => isDue(c));
+  function review(card, gotIt) {
+    const r = state.srs[card.id] || { b: 0 };
+    r.b = gotIt ? Math.min(r.b + 1, SRS_DAYS.length - 1) : 0;
+    r.due = gotIt ? startOfDay() + SRS_DAYS[r.b] * DAY : Date.now();
+    state.srs[card.id] = r;
+    if (gotIt) state.known[card.id] = true; else delete state.known[card.id];
+    bump("cards");
+  }
+  function nextReviewText(card) {
+    const r = state.srs[card.id];
+    if (!r) return "New";
+    if (r.due <= Date.now()) return r.b ? "Due for review" : "Learning";
+    const days = Math.round((r.due - startOfDay()) / DAY);
+    return days <= 1 ? "Next review tomorrow" : `Next review in ${days} days`;
+  }
 
   /* ---------- helpers ---------- */
   const h = (html) => {
@@ -106,7 +159,7 @@
     C = next;
     state.cert = id;
     save();
-    fc.deck = []; fc.domain = "all";
+    fc.deck = []; fc.domain = "all"; fc.cert = null;
     qz.set = []; qz.domain = "all";
     if (ex.running) { clearInterval(ex.timer); ex.running = false; }
     clearInterval(pxTimer);
@@ -227,6 +280,11 @@
     if (sel) sel.value = C.id;
     const labs = document.querySelector('#nav a[data-route="labs"]');
     if (labs) labs.hidden = !C.labs.length;
+    const fcLink = document.querySelector('#nav a[data-route="flashcards"]');
+    if (fcLink) {
+      const n = C.flashcards.filter((c) => state.srs[c.id] && isDue(c)).length;
+      fcLink.innerHTML = `Flashcards${n ? ` <span class="badge" title="${n} cards due for review">${n}</span>` : ""}`;
+    }
     const cs = document.querySelector('#nav a[data-route="cheatsheet"]');
     if (cs) cs.textContent = C.glossary ? "Glossary" : "Cheat Sheet";
     document.title = C.name + " Prep — Kubernetes Certification Study App";
@@ -297,19 +355,27 @@
         </div>
         <a class="btn" href="${next ? "#learn-" + next.id : "#exam"}">${next ? (lessonsDone ? "Continue →" : "Start lesson 1 →") : "Mock exam →"}</a>
       </div>
+      <div id="plan"></div>
       <div class="grid">
         <div class="card"><div class="stat">${ready}%</div><div class="stat-label">Weighted readiness</div><div class="bar ${ready >= C.passMark ? "good" : ""}"><span style="width:${ready}%"></span></div></div>
         <div class="card"><div class="stat">${known}/${C.flashcards.length}</div><div class="stat-label">Flashcards mastered</div></div>
         <div class="card"><div class="stat">${seen ? pct(right, seen) + "%" : "–"}</div><div class="stat-label">Quiz accuracy (${seen} answered)</div></div>
         ${C.labs.length ? `<div class="card"><div class="stat">${labsDone}/${C.labs.length}</div><div class="stat-label">Labs completed</div></div>` : ""}
         <div class="card"><div class="stat">${exams.length ? best + "%" : "–"}</div><div class="stat-label">Best mock exam (pass mark ${C.passMark}%)</div></div>
+        <div class="card"><div class="stat">${streak()}${streak() ? " 🔥" : ""}</div><div class="stat-label">Day streak (days in a row you studied)</div></div>
       </div>
       <h2>Exam domains</h2>
       <div class="grid" id="domains"></div>
       <h2>Exam tips</h2>
       <div class="card"><ul class="tips">${C.tips.map((t) => `<li>${t}</li>`).join("")}</ul></div>
-      <div class="row" style="margin-top:24px"><button class="btn secondary" id="reset">Reset all progress</button></div>
+      <h2>Your data</h2>
+      <div class="card"><p class="muted small" style="margin-top:0">Your progress is saved in this browser only. Export a backup to move it to another device or browser, or to keep it safe if you clear your browser data.</p>
+        <div class="row"><button class="btn secondary" id="export">Export backup</button><button class="btn secondary" id="import">Import backup</button><button class="btn secondary" id="reset">Reset all progress</button></div></div>
+      ${versionLine()}
     `));
+    renderPlan(app.querySelector("#plan"));
+    app.querySelector("#export").onclick = exportBackup;
+    app.querySelector("#import").onclick = importBackup;
 
     const grid = app.querySelector("#domains");
     C.domains.forEach((d) => {
@@ -335,6 +401,145 @@
         render();
       });
     };
+  }
+
+  /* ---------- modal ---------- */
+  function modal(inner) {
+    const wrap = h(`<div class="modal-bg" role="dialog" aria-modal="true"><div class="card modal wide">${inner}</div></div>`).firstElementChild;
+    document.body.appendChild(wrap);
+    const close = () => wrap.remove();
+    wrap.onclick = (e) => { if (e.target === wrap) close(); };
+    wrap.querySelectorAll("[data-close]").forEach((b) => (b.onclick = close));
+    return { el: wrap, close };
+  }
+
+  /* ---------- backup: export and import ---------- */
+  function exportBackup() {
+    const text = JSON.stringify({ app: "k8s-cert-prep", format: 1, exported: new Date().toISOString(), state });
+    const m = modal(`<h3 style="margin-top:0">Export backup</h3>
+      <p class="small muted">Download the file, or copy the text and keep it somewhere safe (a note or an email to yourself). Import it on any device to restore your progress.</p>
+      <textarea class="paste" rows="6" readonly id="bk">${esc(text)}</textarea>
+      <div class="row" style="margin-top:8px"><a class="btn" id="dl" download="k8s-cert-prep-backup-${dayKey()}.json" href="#">Download file</a><button class="btn secondary" id="cp">Copy text</button><button class="btn secondary" data-close>Close</button></div>`);
+    try { m.el.querySelector("#dl").href = URL.createObjectURL(new Blob([text], { type: "application/json" })); } catch (e) { m.el.querySelector("#dl").remove(); }
+    m.el.querySelector("#cp").onclick = (ev) => {
+      const ta = m.el.querySelector("#bk"); ta.select();
+      try { navigator.clipboard.writeText(text).catch(() => document.execCommand("copy")); } catch (e) { document.execCommand("copy"); }
+      ev.target.textContent = "Copied";
+    };
+  }
+
+  function importBackup() {
+    const m = modal(`<h3 style="margin-top:0">Import backup</h3>
+      <p class="small muted">Choose a backup file, or paste the backup text. This replaces the progress saved in this browser.</p>
+      <input type="file" id="file" accept=".json,application/json">
+      <textarea class="paste" rows="5" id="txt" placeholder="…or paste the backup text here"></textarea>
+      <p class="small" id="msg"></p>
+      <div class="row"><button class="btn" id="restore">Restore</button><button class="btn secondary" data-close>Cancel</button></div>`);
+    const msg = m.el.querySelector("#msg");
+    m.el.querySelector("#file").onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { m.el.querySelector("#txt").value = r.result; msg.textContent = `Loaded ${f.name}. Press Restore.`; };
+      r.readAsText(f);
+    };
+    m.el.querySelector("#restore").onclick = () => {
+      let data;
+      try { data = JSON.parse(m.el.querySelector("#txt").value); } catch (e) { msg.textContent = "That isn't a valid backup: it couldn't be read."; return; }
+      if (!data || data.app !== "k8s-cert-prep" || typeof data.state !== "object" || !data.state) { msg.textContent = "That isn't a backup from this app."; return; }
+      const when = data.exported ? new Date(data.exported).toLocaleString() : "an unknown date";
+      m.close();
+      ask(`Replace the progress in this browser with the backup from ${when}?`, () => {
+        state = Object.assign(defaultState(), data.state);
+        save();
+        C = certById(state.cert) || certById("cka");
+        fc.deck = []; fc.cert = null; qz.set = [];
+        render();
+      });
+    };
+  }
+
+  /* ---------- study plan ---------- */
+  function planFor(cert) {
+    const plan = state.plan[cert.id];
+    if (!plan || !plan.date) return null;
+    const exam = new Date(plan.date + "T00:00:00").getTime();
+    const daysLeft = Math.round((exam - startOfDay()) / DAY);
+    return { plan, exam, daysLeft };
+  }
+
+  // Today's tasks, fixed for the day once made so finished items stay on the list.
+  function todaysTasks(cert, p) {
+    const key = dayKey();
+    if (p.plan.today && p.plan.today.date === key) return p.plan.today;
+    const lessonsLeft = cert.lessons.filter((l) => !state.lessons[l.id]);
+    const reviewDays = Math.min(7, Math.floor(p.daysLeft / 4));
+    const learnDays = Math.max(1, p.daysLeft - reviewDays);
+    const finalStretch = p.daysLeft <= reviewDays || !lessonsLeft.length;
+    const t = { date: key, lessons: [], lab: null, cards: 0, quiz: 0, mock: false, perDay: 0, finalStretch };
+    if (!finalStretch) {
+      t.perDay = Math.ceil(lessonsLeft.length / learnDays);
+      t.lessons = lessonsLeft.slice(0, t.perDay).map((l) => l.id);
+    }
+    const due = dueCards(cert).length;
+    t.cards = Math.min(due, finalStretch ? 40 : 20);
+    if (cert.labs.length) {
+      // A lab from a domain you've already studied, if there is one.
+      const studied = new Set(cert.modules.filter((m) => m.lessons.some((id) => state.lessons[id])).map((m) => m.domain));
+      const open = cert.labs.filter((l) => !state.labs[l.id]);
+      const lab = open.find((l) => studied.has(l.d)) || (finalStretch ? open[0] : null);
+      if (lab) t.lab = lab.id;
+    }
+    t.quiz = 10;
+    t.mock = finalStretch && p.daysLeft >= 1 && p.daysLeft % 2 === 1;
+    p.plan.today = t;
+    save();
+    return t;
+  }
+
+  function renderPlan(el) {
+    const p = planFor(C);
+    if (!p) {
+      el.appendChild(h(`<div class="card plan"><h3 style="margin-top:0">Study plan</h3>
+        <p class="muted">Tell the app your exam date and it'll split the course into daily goals: lessons, flashcard reviews, labs and, in the last week, mock exams.</p>
+        <div class="row"><label class="small" for="pdate">Exam date</label><input type="date" id="pdate" min="${dayKey(Date.now() + DAY)}" value="${(state.plan[C.id] || {}).prev || dayKey(Date.now() + 30 * DAY)}">
+        <button class="btn" id="pset">Make my plan</button></div>
+        <p class="small muted" style="margin-bottom:0">Not booked yet? Pick a target date; you can change it any time.</p></div>`));
+      el.querySelector("#pset").onclick = () => {
+        const v = el.querySelector("#pdate").value;
+        if (!v || v <= dayKey()) return;
+        state.plan[C.id] = { date: v };
+        save(); render();
+      };
+      return;
+    }
+    const examText = new Date(p.exam).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const controls = `<div class="row small"><button class="linkish" id="pchange">Change date</button><button class="linkish" id="pdrop">Remove plan</button></div>`;
+    if (p.daysLeft <= 0) {
+      el.appendChild(h(`<div class="card plan"><h3 style="margin-top:0">${p.daysLeft === 0 ? "Exam day. Good luck! 🍀" : "Your exam date has passed"}</h3>
+        <p class="muted">${p.daysLeft === 0 ? `Skim the <a href="#cheatsheet">cheat sheet</a>, set up your aliases early, and skip tasks that take too long: come back to them at the end.` : `It was on ${examText}. Set a new date if you're taking it again or haven't booked yet.`}</p>${controls}</div>`));
+    } else {
+      const t = todaysTasks(C, p);
+      const a = today();
+      const lessonsLeft = C.lessons.filter((l) => !state.lessons[l.id]).length;
+      const items = [];
+      t.lessons.forEach((id) => items.push({ done: !!state.lessons[id], html: `Lesson: <a href="#learn-${id}">${esc(POOL[id].title)}</a>` }));
+      if (t.cards) items.push({ done: (a.cards || 0) >= t.cards, html: `Review <a href="#flashcards">${t.cards} flashcards</a> <span class="muted">(${Math.min(a.cards || 0, t.cards)}/${t.cards})</span>` });
+      if (t.lab) { const lab = C.labs.find((l) => l.id === t.lab); if (lab) items.push({ done: !!state.labs[lab.id], html: `Lab: <a href="#labs-${lab.d}">${esc(lab.title)}</a>` }); }
+      items.push({ done: (a.quiz || 0) >= t.quiz, html: `Answer <a href="#quiz">${t.quiz} quiz questions</a> <span class="muted">(${Math.min(a.quiz || 0, t.quiz)}/${t.quiz})</span>` });
+      if (t.mock) items.push({ done: (a.exams || 0) > 0, html: `Take a <a href="#exam">mock exam</a>${C.practical ? " (the hands-on one)" : ""}` });
+      const doneN = items.filter((i) => i.done).length;
+      const tight = t.perDay > 4;
+      el.appendChild(h(`<div class="card plan">
+        <div class="row spread"><h3 style="margin:0">Today's plan</h3><span class="tag ${doneN === items.length ? "done" : ""}">${doneN}/${items.length} done</span></div>
+        <p class="small muted">${p.daysLeft} day${p.daysLeft > 1 ? "s" : ""} until your exam on ${examText}. ${t.finalStretch ? "Final stretch: review, practise and take mock exams." : `${lessonsLeft} lesson${lessonsLeft === 1 ? "" : "s"} to go, about ${t.perDay} a day.`}</p>
+        ${tight ? `<p class="small warn-text">That's a tight schedule. Consider a later date, or focus on the heaviest domains first.</p>` : ""}
+        <ul class="plan-list">${items.map((i) => `<li class="${i.done ? "ok" : ""}">${i.html}</li>`).join("")}</ul>
+        ${doneN === items.length ? `<p class="small" style="color:var(--good)">All done for today. Nice work!</p>` : ""}
+        ${controls}</div>`));
+    }
+    el.querySelector("#pchange").onclick = () => { state.plan[C.id] = { prev: p.plan.date }; save(); render(); };
+    el.querySelector("#pdrop").onclick = () => ask("Remove your study plan for " + C.name + "?", () => { delete state.plan[C.id]; save(); render(); });
   }
 
   /* Curriculum map */
@@ -381,6 +586,7 @@
     app.innerHTML = "";
     app.appendChild(h(`<h1>${esc(C.name)} course</h1>
       <p class="sub">${C.lessons.length} lessons in ${C.modules.length} modules, about ${Math.round(mins / 60)} hours of reading, covering every topic in the <a href="#syllabus">official curriculum</a>. Work through them in order; after each module, practise with its flashcards, quiz${C.labs.length ? " and labs" : ""}.</p>
+      ${versionLine()}
       <div class="card continue">
         <div><div class="stat-label">Course progress</div><div class="stat">${done}/${C.lessons.length}</div>
         <div class="bar ${done === C.lessons.length ? "good" : ""}"><span style="width:${pct(done, C.lessons.length)}%"></span></div></div>
@@ -440,6 +646,7 @@
           ${dom ? `<a class="btn secondary" href="#flashcards-${dom.id}">Flashcards</a><a class="btn secondary" href="#quiz-${dom.id}">Quiz</a>${!labs.length && C.labs.some((l) => l.d === dom.id) ? `<a class="btn secondary" href="#labs-${dom.id}">Labs</a>` : ""}` : ""}
         </div></div>` : ""}
         ${others.length ? `<p class="small muted">This lesson is also part of the ${others.join(", ")} course${others.length > 1 ? "s" : ""}.</p>` : ""}
+        <div class="row spread small muted lesson-meta"><span>Written for Kubernetes ${ABOUT.k8s} · Updated ${ABOUT.updated}</span>${reportLink("lesson", lesson.id, lesson.title)}</div>
         <div class="row spread lesson-foot">
           ${prev ? `<a class="btn secondary" href="#learn-${prev.id}">← Previous</a>` : "<span></span>"}
           <div class="row">
@@ -461,13 +668,14 @@
         if (answered) return;
         answered = true;
         revealAnswer(opts, q, chosen);
-        box.appendChild(h(`<div class="explain"><b>${chosen === q.answer ? "Correct." : "Not quite."}</b> ${esc(q.explain)}</div>`));
+        box.appendChild(h(`<div class="explain"><b>${chosen === q.answer ? "Correct." : "Not quite."}</b> ${esc(q.explain)}</div><div style="margin-top:6px">${reportLink("lesson question", lesson.id, q.q.slice(0, 80))}</div>`));
       });
     });
 
     app.querySelector("#done").onclick = () => {
       if (isDone) { delete state.lessons[lesson.id]; save(); viewLesson(lesson); return; }
       state.lessons[lesson.id] = true;
+      bump("lessons");
       save();
       nav(next ? "#learn-" + next.id : "#learn");
       window.scrollTo(0, 0);
@@ -479,36 +687,54 @@
     };
   }
 
-  /* Flashcards */
-  const fc = { domain: "all", unknownOnly: false, deck: [], i: 0 };
+  /* Flashcards, with spaced repetition */
+  const fc = { domain: "all", mode: "due", deck: [], i: 0, cert: null };
   function buildDeck() {
-    fc.deck = shuffle(C.flashcards.filter((c) =>
-      (fc.domain === "all" || c.d === fc.domain) && (!fc.unknownOnly || !state.known[c.id])));
-    fc.i = 0;
+    const inDomain = C.flashcards.filter((c) => fc.domain === "all" || c.d === fc.domain);
+    if (fc.mode === "due") {
+      // Cards due for review first (oldest first), then new cards in random order.
+      const seen = inDomain.filter((c) => state.srs[c.id] && isDue(c)).sort((a, b) => state.srs[a.id].due - state.srs[b.id].due);
+      fc.deck = seen.concat(shuffle(inDomain.filter((c) => !state.srs[c.id])));
+    } else if (fc.mode === "learning") {
+      fc.deck = shuffle(inDomain.filter((c) => !state.known[c.id]));
+    } else {
+      fc.deck = shuffle(inDomain);
+    }
+    fc.i = 0; fc.cert = C;
   }
 
   function viewFlashcards(param) {
     if (param && param !== fc.domain && (param === "all" || domainOf(param))) { fc.domain = param; buildDeck(); }
-    if (!fc.deck.length && !fc.unknownOnly) buildDeck();
+    if (fc.cert !== C || (!fc.deck.length && fc.mode === "all")) buildDeck();
+    const inDomain = C.flashcards.filter((c) => fc.domain === "all" || c.d === fc.domain);
+    const dueN = inDomain.filter((c) => state.srs[c.id] && isDue(c)).length;
+    const newN = inDomain.filter((c) => !state.srs[c.id]).length;
+    const learnN = inDomain.filter((c) => !state.known[c.id]).length;
 
     app.innerHTML = "";
-    app.appendChild(h(`<h1>${esc(C.name)} flashcards</h1><p class="sub">Click the card or press Space to flip it. Use ← and → to move between cards.</p>`));
+    app.appendChild(h(`<h1>${esc(C.name)} flashcards</h1><p class="sub">Cards you know come back after longer and longer gaps (1, 3, 7, 16, then 35 days); cards you miss come back straight away. Space flips a card, ← and → move.</p>`));
     app.appendChild(domainChips(fc.domain, (id) => { fc.domain = id; buildDeck(); nav("#flashcards-" + id); }));
-    app.appendChild(h(`<div class="row" style="margin-bottom:8px">
-      <label class="small muted"><input type="checkbox" id="unknown" ${fc.unknownOnly ? "checked" : ""}> Show only cards I'm still learning</label>
-      <button class="btn secondary" id="shuffle">Shuffle</button></div>`));
-    app.querySelector("#unknown").onchange = (e) => { fc.unknownOnly = e.target.checked; buildDeck(); viewFlashcards(); };
-    app.querySelector("#shuffle").onclick = () => { buildDeck(); viewFlashcards(); };
+    app.appendChild(h(`<div class="seg" role="tablist">
+      <button class="${fc.mode === "due" ? "active" : ""}" data-mode="due">Review today <span class="muted">${dueN} due · ${newN} new</span></button>
+      <button class="${fc.mode === "learning" ? "active" : ""}" data-mode="learning">Still learning <span class="muted">${learnN}</span></button>
+      <button class="${fc.mode === "all" ? "active" : ""}" data-mode="all">All cards <span class="muted">${inDomain.length}</span></button></div>`));
+    app.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { fc.mode = b.dataset.mode; buildDeck(); viewFlashcards(); }));
+    const reviewed = today().cards || 0;
 
     if (!fc.deck.length) {
-      app.appendChild(h(`<div class="card">You've mastered every card in this set. Clear the filter above to review them all.</div>`));
+      const upcoming = inDomain.filter((c) => state.srs[c.id]).map((c) => state.srs[c.id].due).sort((a, b) => a - b)[0];
+      app.appendChild(h(`<div class="card done-card"><h3 style="margin-top:0">${fc.mode === "learning" ? "No cards left to learn here." : "All caught up for today."}</h3>
+        <p class="muted">${reviewed ? `You reviewed ${reviewed} card${reviewed > 1 ? "s" : ""} today. ` : ""}${upcoming ? `Next cards are due ${new Date(upcoming).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}.` : ""}</p>
+        <button class="btn secondary" id="browse">Browse all cards</button></div>`));
+      app.querySelector("#browse").onclick = () => { fc.mode = "all"; buildDeck(); viewFlashcards(); };
+      updateHeader();
       return;
     }
+    if (fc.i >= fc.deck.length) fc.i = 0;
     const card = fc.deck[fc.i];
-    const isKnown = !!state.known[card.id];
     app.appendChild(h(`
-      <div class="row spread progress-label"><span>Card ${fc.i + 1} of ${fc.deck.length} · ${esc(domainName(card.d))}</span>
-        <span class="tag ${isKnown ? "done" : ""}">${isKnown ? "Mastered" : "Learning"}</span></div>
+      <div class="row spread progress-label"><span>${fc.mode === "due" ? `${fc.deck.length} left today` : `Card ${fc.i + 1} of ${fc.deck.length}`} · ${esc(domainName(card.d))}</span>
+        <span class="tag ${state.known[card.id] ? "done" : ""}">${nextReviewText(card)}</span></div>
       <div class="flashcard" id="card" role="button" tabindex="0" aria-label="Flip card">
         <div class="flashcard-inner">
           <div class="face front"><div class="q">${card.q}</div><div class="hint">Click to reveal the answer</div></div>
@@ -522,21 +748,28 @@
           <button class="btn good" id="gotit">Got it</button>
         </div>
         <button class="btn secondary" id="next">Next →</button>
-      </div>`));
+      </div>
+      <div class="row spread small muted" style="margin-top:10px"><span>${reviewed} reviewed today</span>${reportLink("flashcard", card.id, card.q.replace(/<[^>]+>/g, "").slice(0, 80))}</div>`));
 
     const cardEl = app.querySelector("#card");
     addCopyButtons(cardEl);
     const flip = () => cardEl.classList.toggle("flipped");
     cardEl.onclick = flip;
     const go = (delta) => { fc.i = (fc.i + delta + fc.deck.length) % fc.deck.length; viewFlashcards(); };
-    const mark = (val) => {
-      if (val) state.known[card.id] = true; else delete state.known[card.id];
+    const mark = (gotIt) => {
+      review(card, gotIt);
       save();
-      if (fc.unknownOnly && val) {
+      if (fc.mode === "due") {
         fc.deck.splice(fc.i, 1);
-        if (fc.i >= fc.deck.length) fc.i = 0;
-        viewFlashcards();
-      } else go(1);
+        if (!gotIt) fc.deck.push(card);                 // missed: see it again later in this session
+      } else if (fc.mode === "learning" && gotIt) {
+        fc.deck.splice(fc.i, 1);
+      } else {
+        fc.i++;
+      }
+      if (fc.i >= fc.deck.length) fc.i = 0;
+      updateHeader();
+      viewFlashcards();
     };
     app.querySelector("#prev").onclick = () => go(-1);
     app.querySelector("#next").onclick = () => go(1);
@@ -588,9 +821,10 @@
       if (ok) qz.score++;
       const s = state.quiz[q.id] || { n: 0, ok: 0 };
       s.n++; if (ok) s.ok++;
-      state.quiz[q.id] = s; save();
+      state.quiz[q.id] = s; bump("quiz"); save();
       revealAnswer(opts, q, chosen);
       box.appendChild(h(`<div class="explain"><b>${ok ? "Correct." : "Not quite."}</b> ${esc(q.explain)}</div>
+        <div class="row spread" style="margin:8px 0">${reportLink("quiz question", q.id, q.q.slice(0, 80))}</div>
         <button class="btn" id="nextq">${qz.i + 1 < qz.set.length ? "Next question →" : "See results"}</button>`));
       box.querySelector("#nextq").onclick = () => { qz.i++; qz.answered = false; viewQuiz(); };
       box.querySelector("#nextq").focus();
@@ -654,6 +888,7 @@
     const score = pct(right, ex.set.length);
     ex.result = { score, right, byDomain };
     state.exams.push({ score, at: Date.now(), cert: ex.cert.id });
+    bump("exams");
     save();
     if (location.hash.startsWith("#exam")) viewExam();
   }
@@ -687,7 +922,7 @@
         rev.appendChild(h(`<details><summary><span>${i + 1}. ${esc(q.q)}</span><span class="tag ${ok ? "done" : ""}">${ok ? "Correct" : a === null ? "Skipped" : "Wrong"}</span></summary>
           <p>${a !== null && !ok ? `Your answer: <span style="color:var(--bad)">${esc(q.options[a])}</span><br>` : ""}
           Correct answer: <span style="color:var(--good)">${esc(q.options[q.answer])}</span></p>
-          <div class="explain">${esc(q.explain)}</div></details>`));
+          <div class="explain">${esc(q.explain)}</div><p>${reportLink("quiz question", q.id, q.q.slice(0, 80))}</p></details>`));
       });
       app.querySelector("#retake").onclick = () => { ex.result = null; viewExam(C.practical ? "mcq" : undefined); };
       return;
@@ -788,6 +1023,7 @@
     const hist = examsFor(C).filter((e) => e.kind === "practical").slice(-5).reverse();
     app.appendChild(h(`<h1>${esc(C.name)} practical mock exam</h1>
       <p class="sub">Hands-on, like the real exam: ${P.tasks} tasks in ${P.minutes / 60} hours, solved on a live cluster from the command line. Pass mark: ${C.passMark}%.</p>
+      ${versionLine()}
       <div class="grid two">
         <div class="card"><h3>How the real exam works</h3><ul class="tips">
           <li>You work in a remote desktop with a terminal and a browser. There are no multiple-choice questions: every task is a job to do on a cluster.</li>
@@ -862,6 +1098,7 @@
             <span class="muted small">On your practice cluster, use the control plane node instead.</span></div>
           <h2 style="margin-top:8px">${esc(t.title)}</h2>
           <div class="task">${t.task}</div>
+          <p class="small">${reportLink("exam task", t.id, t.title, "task wording is unclear or wrong")}</p>
           <div class="row spread" style="margin-top:16px">
             <button class="btn secondary" id="prev" ${i === 0 ? "disabled" : ""}>← Previous</button>
             <button class="btn secondary" id="next" ${i === tasks.length - 1 ? "disabled" : ""}>Next →</button></div>
@@ -903,6 +1140,7 @@
       tasks.forEach((t, k) => {
         list.appendChild(h(`<details class="grade-task"><summary><span>${k + 1}. ${esc(t.title)}</span><span class="tag">${px.w[k]}%</span></summary>
           ${t.checks.map(([d], j) => `<label class="opt"><input type="checkbox" data-c="${k + 1}.${j + 1}" ${px.ticks[`${k + 1}.${j + 1}`] ? "checked" : ""}> ${esc(d)}</label>`).join("")}
+          <p class="small muted">A check failed although your answer is right? ${reportLink("exam task", t.id, t.title, "check marked a correct answer as FAIL: say which check, and paste what you ran")}</p>
           <details class="solution"><summary>Task and solution</summary><div class="task">${t.task}</div><pre>${esc(t.solution)}</pre></details></details>`));
       });
       list.querySelectorAll("input[data-c]").forEach((cb) => (cb.onchange = () => { px.ticks[cb.dataset.c] = cb.checked; pxSave(px); live(); }));
@@ -924,6 +1162,7 @@
       const r = PX.score(tasks, px.w, px.ticks);
       px.phase = "done"; px.score = r.total; px.savedAt = Date.now(); pxSave(px);
       state.exams.push({ score: r.total, at: px.savedAt, cert: C.id, kind: "practical" });
+      bump("exams");
       save(); viewPractical(); window.scrollTo(0, 0);
     };
     draw();
@@ -959,7 +1198,8 @@
       rev.appendChild(h(`<details><summary><span>${k + 1}. ${esc(t.title)}</span><span class="tag ${s.ok === s.n ? "done" : ""}">${Math.round(s.got * 10) / 10} / ${px.w[k]}%</span></summary>
         <ul class="checks">${t.checks.map(([d], j) => `<li class="${px.ticks[`${k + 1}.${j + 1}`] ? "ok" : "no"}">${esc(d)}</li>`).join("")}</ul>
         <div class="task">${t.task}</div>
-        <details class="solution"><summary>Solution</summary><pre>${esc(t.solution)}</pre></details></details>`));
+        <details class="solution"><summary>Solution</summary><pre>${esc(t.solution)}</pre></details>
+        <p>${reportLink("exam task", t.id, t.title)}</p></details>`));
     });
     addCopyButtons(app);
     wireDownload("cleanup", cleanup);
@@ -984,14 +1224,14 @@
         <p class="muted small">${esc(domainName(l.d))}</p>
         <div class="task">${l.task}</div>
         <details class="solution"><summary>Show solution</summary><pre>${esc(l.solution)}</pre></details>
-        <button class="btn ${done ? "secondary" : "good"}" data-lab="${l.id}">${done ? "Mark as not done" : "Mark as done"}</button>
+        <div class="row spread"><button class="btn ${done ? "secondary" : "good"}" data-lab="${l.id}">${done ? "Mark as not done" : "Mark as done"}</button>${reportLink("lab", l.id, l.title)}</div>
       </details>`));
     });
     addCopyButtons(app);
     app.querySelectorAll("[data-lab]").forEach((b) => {
       b.onclick = () => {
         const id = b.dataset.lab;
-        if (state.labs[id]) delete state.labs[id]; else state.labs[id] = true;
+        if (state.labs[id]) delete state.labs[id]; else { state.labs[id] = true; bump("labs"); }
         save();
         viewLabs(param);
         const btn = app.querySelector(`[data-lab="${id}"]`);

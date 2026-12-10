@@ -1,6 +1,6 @@
 // Offline support. Serves cached files at once and refreshes them in the
 // background, so new versions appear on the next launch.
-const CACHE = 'k8s-cert-prep-v2';
+const CACHE = 'k8s-cert-prep-v3';
 const FILES = [
   './', 'index.html', 'css/styles.css', 'manifest.webmanifest',
   'js/data.js', 'js/lessons.js', 'js/content-kcna.js', 'js/content-kcsa.js',
