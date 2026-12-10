@@ -280,3 +280,28 @@ summary::-webkit-details-marker { display: none; }
 .covers { background: var(--panel); border-left: 3px solid var(--good); padding: 8px 12px; border-radius: 0 8px 8px 0; margin: -6px 0 18px; max-width: 760px; color: var(--muted); }
 .qtext { font-size: 1.12rem; }
 .lesson-body :not(pre) > code { overflow-wrap: anywhere; }
+
+/* Practical mock exam */
+.grid.two { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.opt { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; cursor: pointer; }
+.opt input { margin-top: 4px; }
+.px-layout { display: grid; grid-template-columns: 92px 1fr; gap: 16px; align-items: start; }
+.task-nav { display: grid; grid-template-columns: 1fr; gap: 6px; position: sticky; top: 140px; }
+.tn { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 6px 4px; cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; font: inherit; }
+.tn small { color: var(--muted); font-size: .72rem; }
+.tn.active { border-color: var(--accent); background: var(--panel-2); }
+.tn.flagged span::after { content: " ★"; color: var(--warn, #f5b942); }
+.task-card h2 { font-size: 1.25rem; }
+.host { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.small-btn { padding: 6px 10px; font-size: .85rem; }
+.script { margin-top: 12px; }
+.script pre { max-height: 320px; overflow: auto; }
+.paste { width: 100%; box-sizing: border-box; margin-top: 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: var(--mono); font-size: .85rem; }
+.notice { border-color: var(--bad); }
+.checks { list-style: none; padding-left: 0; }
+.checks li::before { content: "✗ "; color: var(--bad); font-weight: 700; }
+.checks li.ok::before { content: "✓ "; color: var(--good); }
+@media (max-width: 700px) {
+  .px-layout { grid-template-columns: 1fr; }
+  .task-nav { position: static; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+}

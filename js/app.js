@@ -61,7 +61,7 @@
     }
     const glossary = cheatsheet.length > 0 && cheatsheet.every((g) => g.items.every((i) => i.d));
     return Object.assign({}, meta, { modules, lessons, flashcards: out.flashcards, quiz: out.quiz, labs: out.labs,
-      cheatsheet, glossary, tips: data.tips || [] });
+      cheatsheet, glossary, tips: data.tips || [], tasks: (window.EXAM_TASKS || {})[meta.id] || [] });
   }
 
   const CERTS = window.CERTS.map(buildCert);
@@ -109,6 +109,7 @@
     fc.deck = []; fc.domain = "all";
     qz.set = []; qz.domain = "all";
     if (ex.running) { clearInterval(ex.timer); ex.running = false; }
+    clearInterval(pxTimer);
     ex.result = null;
     updateHeader();
   }
@@ -256,7 +257,7 @@
         <ul class="facts small">
           <li>${esc(c.format)}</li><li>${esc(c.duration)} · ${esc(c.questions)}</li>
           <li>Pass mark ${c.passMark}% · Prerequisite: ${esc(c.prereq)}</li>
-          <li>${c.lessons.length} lessons · ${c.quiz.length} questions · ${c.flashcards.length} cards${c.labs.length ? " · " + c.labs.length + " labs" : ""}</li>
+          <li>${c.lessons.length} lessons · ${c.quiz.length} questions · ${c.flashcards.length} cards${c.labs.length ? " · " + c.labs.length + " labs" : ""}${c.tasks.length ? " · " + c.tasks.length + " exam tasks" : ""}</li>
         </ul>
         <div class="small muted">Readiness ${ready}% · ${done}/${c.lessons.length} lessons</div>
         <div class="bar ${ready >= c.passMark ? "good" : ""}"><span style="width:${ready}%"></span></div>
@@ -657,7 +658,8 @@
     if (location.hash.startsWith("#exam")) viewExam();
   }
 
-  function viewExam() {
+  function viewExam(param) {
+    if (C.practical && param !== "mcq" && !ex.running && !(ex.result && ex.cert === C)) return viewPractical();
     app.innerHTML = "";
     if (ex.result && ex.cert === C) {
       const r = ex.result;
@@ -687,17 +689,17 @@
           Correct answer: <span style="color:var(--good)">${esc(q.options[q.answer])}</span></p>
           <div class="explain">${esc(q.explain)}</div></details>`));
       });
-      app.querySelector("#retake").onclick = () => { ex.result = null; viewExam(); };
+      app.querySelector("#retake").onclick = () => { ex.result = null; viewExam(C.practical ? "mcq" : undefined); };
       return;
     }
 
     if (!ex.running) {
-      const hist = examsFor(C).slice(-5).reverse();
+      const hist = examsFor(C).filter((e) => e.kind !== "practical").slice(-5).reverse();
       const mix = examMix(C);
       const n = Object.values(mix).reduce((a, b) => a + b, 0);
-      app.appendChild(h(`<h1>${esc(C.name)} mock exam</h1>
-        <p class="sub">${n} questions in ${C.mock.minutes} minutes, weighted by domain like the real exam. You see your answers only at the end. Pass mark: ${C.passMark}%.</p>
-        <div class="card"><p class="muted small" style="margin-top:0">The real ${esc(C.name)} is ${esc(C.format.toLowerCase())}: ${esc(C.duration)}, ${esc(C.questions)}. ${C.labs.length ? "Use this mock to check your knowledge, and the Labs for hands-on practice." : "This mock is a shorter version at the same pace."}</p>
+      app.appendChild(h(`<h1>${esc(C.name)} ${C.practical ? "theory check" : "mock exam"}</h1>
+        <p class="sub">${n} questions in ${C.mock.minutes} minutes, weighted by domain${C.practical ? "" : " like the real exam"}. You see your answers only at the end. Pass mark: ${C.passMark}%.</p>
+        <div class="card"><p class="muted small" style="margin-top:0">${C.practical ? `This is a multiple-choice knowledge check, <b>not</b> the exam format. The real ${esc(C.name)} is hands-on: take the <a href="#exam">practical mock exam</a> for that.` : `The real ${esc(C.name)} is ${esc(C.format.toLowerCase())}: ${esc(C.duration)}, ${esc(C.questions)}. This mock is a shorter version at the same pace.`}</p>
         <div class="small muted" style="margin-bottom:12px">${C.domains.map((d) => `${esc(d.short || d.name)}: ${mix[d.id]}`).join(" · ")}</div>
         <button class="btn" id="start">Start exam</button></div>
         ${hist.length ? `<h2>Recent attempts</h2><div class="card">${hist.map((e) => `<div class="row spread"><span class="muted">${new Date(e.at).toLocaleString()}</span><b class="${e.score >= C.passMark ? "pass" : "fail"}">${e.score}%</b></div>`).join("")}</div>` : ""}`));
@@ -730,6 +732,239 @@
       else ask(`${left} question(s) unanswered. Submit anyway?`, finishExam);
     };
     tick();
+  }
+
+  /* ---------- practical (hands-on) mock exam: CKAD, CKA, CKS ---------- */
+  const PX = window.PRACTICAL;
+  let pxTimer = null;
+  const pxOf = (cert) => (state.px || {})[cert.id];
+  const pxTasks = (px, cert) => px.ids.map((id) => cert.tasks.find((t) => t.id === id)).filter(Boolean);
+  const fmtClock = (ms) => {
+    const m = Math.floor(ms / 60000), sec = Math.floor((ms % 60000) / 1000);
+    return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+  };
+  function pxSave(px) {
+    state.px = state.px || {};
+    if (px) state.px[C.id] = px; else delete state.px[C.id];
+    save();
+  }
+  function scriptBlock(id, title, text, file) {
+    return `<div class="script"><div class="row spread"><b>${esc(title)}</b>
+      <a class="small" id="${id}-dl" download="${file}" href="#">Download ${file}</a></div>
+      <pre id="${id}">${esc(text)}</pre></div>`;
+  }
+  function wireDownload(id, text) {
+    const a = document.getElementById(id + "-dl");
+    if (!a) return;
+    try { a.href = URL.createObjectURL(new Blob([text], { type: "text/x-shellscript" })); } catch (e) { a.remove(); }
+  }
+  function pxTick() {
+    const px = pxOf(C);
+    if (!px || px.phase !== "running") { clearInterval(pxTimer); return; }
+    const left = Math.max(0, px.ends - Date.now());
+    const el = document.getElementById("ptimer");
+    if (el) { el.textContent = fmtClock(left); el.classList.toggle("low", left < 15 * 60000); }
+    if (left === 0) {
+      clearInterval(pxTimer);
+      px.phase = "grading"; px.timeUp = true; pxSave(px);
+      if (location.hash.startsWith("#exam")) viewPractical();
+    }
+  }
+
+  function viewPractical() {
+    app.innerHTML = "";
+    clearInterval(pxTimer);
+    const px = pxOf(C);
+    if (!px) return pxIntro();
+    if (px.phase === "setup") return pxSetup(px);
+    if (px.phase === "running") return pxRunning(px);
+    if (px.phase === "grading") return pxGrading(px);
+    return pxResult(px);
+  }
+
+  function pxIntro() {
+    const P = C.practical;
+    const nodeTasks = C.tasks.filter((t) => t.env === "node").length;
+    const hist = examsFor(C).filter((e) => e.kind === "practical").slice(-5).reverse();
+    app.appendChild(h(`<h1>${esc(C.name)} practical mock exam</h1>
+      <p class="sub">Hands-on, like the real exam: ${P.tasks} tasks in ${P.minutes / 60} hours, solved on a live cluster from the command line. Pass mark: ${C.passMark}%.</p>
+      <div class="grid two">
+        <div class="card"><h3>How the real exam works</h3><ul class="tips">
+          <li>You work in a remote desktop with a terminal and a browser. There are no multiple-choice questions: every task is a job to do on a cluster.</li>
+          <li>Each task names the host to <code>ssh</code> into first and shows its weight. Partial credit is given for partly correct tasks.</li>
+          <li>You may open the ${esc(P.docs)}. Nothing else.</li>
+          <li>${esc(C.duration)} for ${esc(C.questions)}. Pass mark ${C.passMark}%. Your purchase includes two killer.sh simulator sessions.</li>
+        </ul></div>
+        <div class="card"><h3>How this mock works</h3><ol class="tips">
+          <li>Open a practice cluster. A free option is a Kubernetes playground on <a href="https://killercoda.com/playgrounds" target="_blank" rel="noopener">killercoda.com</a> (kubeadm, root, <code>controlplane</code> + <code>node01</code>).</li>
+          <li>Copy the setup script the app generates and run it on the control plane. It creates the namespaces, objects and broken things the tasks need.</li>
+          <li>Start the clock and solve the tasks in the terminal. No solutions or hints until the end.</li>
+          <li>Run the grading script and paste its output here. It checks your cluster and scores each task, like the real grader.</li>
+        </ol></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Exam options</h3>
+        <label class="opt"><input type="radio" name="len" value="full" checked> Full exam: ${P.tasks} tasks, ${P.minutes} minutes</label>
+        <label class="opt"><input type="radio" name="len" value="half"> Half exam: ${P.tasks / 2} tasks, ${P.minutes / 2} minutes</label>
+        <label class="opt"><input type="checkbox" id="node" checked> Include ${nodeTasks} node-level tasks (they need root on the control plane and <code>ssh node01</code>, as on Killercoda or a kubeadm cluster; untick for kind or minikube)</label>
+        <div class="row" style="margin-top:12px"><button class="btn" id="gen">Generate exam →</button>
+        <a class="small" href="#exam-mcq">Or take a multiple-choice theory check</a></div>
+        <p class="muted small" style="margin-bottom:0">${C.tasks.length} tasks in the bank, spread over the domains by weight, so each exam is different.</p>
+      </div>
+      ${hist.length ? `<h2>Recent attempts</h2><div class="card">${hist.map((e) => `<div class="row spread"><span class="muted">${new Date(e.at).toLocaleString()}</span><b class="${e.score >= C.passMark ? "pass" : "fail"}">${e.score}%</b></div>`).join("")}</div>` : ""}`));
+    app.querySelector("#gen").onclick = () => {
+      const half = app.querySelector('input[name="len"]:checked').value === "half";
+      const includeNode = app.querySelector("#node").checked;
+      const tasks = PX.pickTasks(C, C.tasks, half ? P.tasks / 2 : P.tasks, includeNode);
+      pxSave({ ids: tasks.map((t) => t.id), w: PX.weights(tasks), hosts: PX.hosts(P.host, tasks.length),
+        minutes: half ? P.minutes / 2 : P.minutes, phase: "setup", i: 0, flags: {}, ticks: {}, includeNode });
+      viewPractical();
+      window.scrollTo(0, 0);
+    };
+  }
+
+  function pxSetup(px) {
+    const tasks = pxTasks(px, C);
+    const script = PX.setupScript(C.name, tasks);
+    const nodeTasks = tasks.filter((t) => t.env === "node");
+    app.appendChild(h(`<h1>Set up your practice cluster</h1>
+      <p class="sub">${tasks.length} tasks, ${px.minutes} minutes. The clock starts only when you press Start.</p>
+      <div class="card"><ol class="tips">
+        <li>Open your practice cluster's terminal as root on the control plane node.</li>
+        <li>Paste and run the setup script below. It takes a minute or two.${nodeTasks.length ? ` It breaks a few things on purpose for the troubleshooting tasks, so use a cluster you can throw away.` : ""}</li>
+        <li>Press <b>Start exam</b>. Don't read the script in detail: it gives away parts of the tasks.</li>
+      </ol>
+      ${nodeTasks.length ? `<p class="muted small">This exam has ${nodeTasks.length} node-level task(s), which need root on the control plane and <code>ssh node01</code>.</p>` : ""}
+      ${scriptBlock("setup", "Setup script", script, "setup.sh")}
+      <div class="row" style="margin-top:12px"><button class="btn good" id="start">Start exam (${px.minutes}:00)</button><button class="btn secondary" id="cancel">Cancel</button></div></div>`));
+    addCopyButtons(app);
+    wireDownload("setup", script);
+    app.querySelector("#start").onclick = () => {
+      px.phase = "running"; px.ends = Date.now() + px.minutes * 60000; px.started = Date.now();
+      pxSave(px); viewPractical(); window.scrollTo(0, 0);
+    };
+    app.querySelector("#cancel").onclick = () => ask("Discard this exam?", () => { pxSave(null); viewPractical(); });
+  }
+
+  function pxRunning(px) {
+    const tasks = pxTasks(px, C);
+    const i = Math.min(px.i || 0, tasks.length - 1);
+    const t = tasks[i];
+    app.appendChild(h(`<div class="row spread" style="margin-bottom:12px"><h1 style="margin:0">${esc(C.name)} exam</h1>
+      <div class="row"><span class="timer" id="ptimer">--:--</span><button class="btn bad" id="end">End exam</button></div></div>
+      <div class="px-layout">
+        <nav class="task-nav" aria-label="Tasks">${tasks.map((x, k) => `<button class="tn ${k === i ? "active" : ""} ${px.flags[k] ? "flagged" : ""}" data-k="${k}" title="${esc(x.title)}">
+          <span>${k + 1}</span><small>${px.w[k]}%</small></button>`).join("")}</nav>
+        <div class="card task-card">
+          <div class="row spread"><span class="progress-label">Task ${i + 1} of ${tasks.length} · Weight ${px.w[i]}% · ${esc(domainName(t.d))}</span>
+            <button class="btn secondary small-btn" id="flag">${px.flags[i] ? "★ Flagged" : "☆ Flag for review"}</button></div>
+          <div class="host">Solve this task on host <code>ssh ${esc(px.hosts[i])}</code>
+            <span class="muted small">On your practice cluster, use the control plane node instead.</span></div>
+          <h2 style="margin-top:8px">${esc(t.title)}</h2>
+          <div class="task">${t.task}</div>
+          <div class="row spread" style="margin-top:16px">
+            <button class="btn secondary" id="prev" ${i === 0 ? "disabled" : ""}>← Previous</button>
+            <button class="btn secondary" id="next" ${i === tasks.length - 1 ? "disabled" : ""}>Next →</button></div>
+        </div>
+      </div>`));
+    const go = (k) => { px.i = k; pxSave(px); viewPractical(); };
+    app.querySelectorAll(".tn").forEach((b) => (b.onclick = () => go(+b.dataset.k)));
+    app.querySelector("#prev").onclick = () => go(i - 1);
+    app.querySelector("#next").onclick = () => go(i + 1);
+    app.querySelector("#flag").onclick = () => { px.flags[i] = !px.flags[i]; pxSave(px); viewPractical(); };
+    app.querySelector("#end").onclick = () => ask("End the exam and grade it? You can't go back to the tasks.", () => {
+      px.phase = "grading"; px.used = Date.now() - px.started; pxSave(px); viewPractical(); window.scrollTo(0, 0);
+    });
+    pxTimer = setInterval(pxTick, 1000);
+    pxTick();
+  }
+
+  function pxGrading(px) {
+    const tasks = pxTasks(px, C);
+    const script = PX.gradeScript(C.name, tasks);
+    app.appendChild(h(`<h1>Grade your exam</h1>
+      ${px.timeUp ? `<div class="card notice">Time's up. Stop working on the cluster and grade what you have.</div>` : ""}
+      <div class="card"><ol class="tips">
+        <li>Run this grading script on the control plane, where you ran the setup script.</li>
+        <li>Paste all of its output below and press <b>Score it</b>. Each PASS or FAIL line ticks one check.</li>
+      </ol>
+      ${scriptBlock("grade", "Grading script", script, "grade.sh")}
+      <textarea id="out" class="paste" placeholder="Paste the grading script's output here" rows="6"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" id="score">Score it</button><span class="muted small" id="parsed"></span></div></div>
+      <h2>Checks <span class="muted small" id="live"></span></h2>
+      <p class="muted small">You can also tick checks yourself, for example for a check the script can't run on your cluster.</p>
+      <div id="tasks"></div>
+      <div class="row" style="margin-top:16px"><button class="btn good" id="save">Save result</button></div>`));
+    addCopyButtons(app);
+    wireDownload("grade", script);
+    const list = app.querySelector("#tasks");
+    const draw = () => {
+      list.innerHTML = "";
+      tasks.forEach((t, k) => {
+        list.appendChild(h(`<details class="grade-task"><summary><span>${k + 1}. ${esc(t.title)}</span><span class="tag">${px.w[k]}%</span></summary>
+          ${t.checks.map(([d], j) => `<label class="opt"><input type="checkbox" data-c="${k + 1}.${j + 1}" ${px.ticks[`${k + 1}.${j + 1}`] ? "checked" : ""}> ${esc(d)}</label>`).join("")}
+          <details class="solution"><summary>Task and solution</summary><div class="task">${t.task}</div><pre>${esc(t.solution)}</pre></details></details>`));
+      });
+      list.querySelectorAll("input[data-c]").forEach((cb) => (cb.onchange = () => { px.ticks[cb.dataset.c] = cb.checked; pxSave(px); live(); }));
+      addCopyButtons(list);
+      live();
+    };
+    const live = () => {
+      const r = PX.score(tasks, px.w, px.ticks);
+      app.querySelector("#live").textContent = `· score so far ${r.total}% (pass mark ${C.passMark}%)`;
+    };
+    app.querySelector("#score").onclick = () => {
+      const got = PX.parseGrade(app.querySelector("#out").value);
+      const n = Object.keys(got).length;
+      app.querySelector("#parsed").textContent = n ? `Read ${n} check results.` : "No PASS or FAIL lines found in what you pasted.";
+      if (!n) return;
+      Object.assign(px.ticks, got); pxSave(px); draw();
+    };
+    app.querySelector("#save").onclick = () => {
+      const r = PX.score(tasks, px.w, px.ticks);
+      px.phase = "done"; px.score = r.total; px.savedAt = Date.now(); pxSave(px);
+      state.exams.push({ score: r.total, at: px.savedAt, cert: C.id, kind: "practical" });
+      save(); viewPractical(); window.scrollTo(0, 0);
+    };
+    draw();
+  }
+
+  function pxResult(px) {
+    const tasks = pxTasks(px, C);
+    const r = PX.score(tasks, px.w, px.ticks);
+    const cleanup = PX.cleanupScript(C.name, tasks);
+    const byD = {};
+    tasks.forEach((t, k) => { const b = (byD[t.d] = byD[t.d] || { got: 0, max: 0 }); b.got += r.perTask[k].got; b.max += px.w[k]; });
+    app.appendChild(h(`<h1>${esc(C.name)} practical exam results</h1>
+      <div class="card" style="text-align:center">
+        <div class="result-big ${r.total >= C.passMark ? "pass" : "fail"}">${r.total}%</div>
+        <p>${r.total >= C.passMark ? "You'd pass." : `The pass mark is ${C.passMark}%.`}${px.used ? ` Time used: ${fmtClock(px.used)}.` : ""}</p>
+      </div>
+      <h2>By domain</h2><div class="grid" id="bd"></div>
+      <h2>Tasks</h2><div id="rev"></div>
+      <details><summary>Clean-up script</summary><p class="muted small">Removes what the setup script and your answers created, so you can run another exam on the same cluster. Node-level changes (kubelet, API server and so on) aren't undone.</p>${scriptBlock("cleanup", "Clean-up script", cleanup, "cleanup.sh")}</details>
+      <div class="row" style="margin-top:16px"><button class="btn" id="again">New exam</button><button class="btn secondary" id="regrade">Change grading</button></div>`));
+    const bd = app.querySelector("#bd");
+    C.domains.forEach((d) => {
+      const b = byD[d.id];
+      if (!b) return;
+      const p = pct(b.got, b.max);
+      bd.appendChild(h(`<div class="card"><h3>${esc(d.name)}</h3><div class="muted small">${Math.round(b.got)} of ${b.max} points</div>
+        <div class="bar ${p >= C.passMark ? "good" : ""}"><span style="width:${p}%"></span></div>
+        ${p < C.passMark ? `<a class="small" href="#labs-${d.id}">Practise this domain's labs →</a>` : ""}</div>`));
+    });
+    const rev = app.querySelector("#rev");
+    tasks.forEach((t, k) => {
+      const s = r.perTask[k];
+      rev.appendChild(h(`<details><summary><span>${k + 1}. ${esc(t.title)}</span><span class="tag ${s.ok === s.n ? "done" : ""}">${Math.round(s.got * 10) / 10} / ${px.w[k]}%</span></summary>
+        <ul class="checks">${t.checks.map(([d], j) => `<li class="${px.ticks[`${k + 1}.${j + 1}`] ? "ok" : "no"}">${esc(d)}</li>`).join("")}</ul>
+        <div class="task">${t.task}</div>
+        <details class="solution"><summary>Solution</summary><pre>${esc(t.solution)}</pre></details></details>`));
+    });
+    addCopyButtons(app);
+    wireDownload("cleanup", cleanup);
+    app.querySelector("#again").onclick = () => { pxSave(null); viewPractical(); window.scrollTo(0, 0); };
+    app.querySelector("#regrade").onclick = () => { px.phase = "grading"; state.exams = state.exams.filter((e) => e.at !== px.savedAt); pxSave(px); viewPractical(); };
   }
 
   /* Labs */

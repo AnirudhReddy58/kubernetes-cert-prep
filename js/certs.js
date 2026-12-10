@@ -112,6 +112,7 @@ window.CERTS = [
     format: "Hands-on, in live clusters", duration: "2 hours", questions: "15–20 tasks", passMark: 66, prereq: "None",
     about: "A practical exam on designing, building, configuring and exposing applications on Kubernetes.",
     mock: { questions: 20, minutes: 30 },
+    practical: { tasks: 16, minutes: 120, host: "ckad", docs: "Kubernetes docs (kubernetes.io/docs) and blog, plus the Helm docs" },
     foundations: { name: "Kubernetes foundations", intro: "Objects, kubectl speed and Pods, which every CKAD task builds on.", lessons: ["f1", "f2", "f3", "f4"] },
     domains: [
       { id: "design", name: "Application Design and Build", short: "Design & Build", weight: 20,
@@ -171,6 +172,7 @@ window.CERTS = [
     format: "Hands-on, in live clusters", duration: "2 hours", questions: "15–20 tasks", passMark: 66, prereq: "None",
     about: "A practical exam on installing, configuring, operating and troubleshooting Kubernetes clusters.",
     mock: { questions: 20, minutes: 30 },
+    practical: { tasks: 16, minutes: 120, host: "cka", docs: "Kubernetes docs (kubernetes.io/docs) and blog, plus the Helm docs" },
     foundations: { name: "Kubernetes foundations", intro: "Start here if you're new to Kubernetes: architecture, the object model, kubectl and Pods.", lessons: ["f1", "f2", "f3", "f4"] },
     domains: [
       { id: "arch", name: "Cluster Architecture, Installation & Configuration", short: "Cluster Architecture", weight: 25,
@@ -228,6 +230,7 @@ window.CERTS = [
     format: "Hands-on, in live clusters", duration: "2 hours", questions: "15–20 tasks", passMark: 67, prereq: "An active CKA certification",
     about: "A practical exam on securing clusters, nodes, workloads and the software supply chain, and detecting threats at runtime.",
     mock: { questions: 20, minutes: 30 },
+    practical: { tasks: 16, minutes: 120, host: "cks", docs: "Kubernetes docs (kubernetes.io/docs) and blog, plus the docs of the security tools in the curriculum (such as Falco, Trivy, etcd and AppArmor)" },
     foundations: null,
     domains: [
       { id: "setup", name: "Cluster Setup", short: "Cluster Setup", weight: 15,
