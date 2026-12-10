@@ -26,7 +26,7 @@
   } catch (e) {
     state = defaultState();
   }
-  const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } };
 
   /* ---------- helpers ---------- */
   const h = (html) => {
@@ -77,6 +77,19 @@
       };
       pre.appendChild(btn);
     });
+  }
+
+  // In-page confirmation dialog (native confirm() is blocked in sandboxed frames).
+  function ask(message, onYes) {
+    const wrap = h(`<div class="modal-bg" role="dialog" aria-modal="true"><div class="card modal">
+      <p style="margin-top:0">${esc(message)}</p>
+      <div class="row" style="justify-content:flex-end"><button class="btn secondary" data-no>Cancel</button><button class="btn" data-yes>OK</button></div></div></div>`).firstElementChild;
+    document.body.appendChild(wrap);
+    const close = () => wrap.remove();
+    wrap.querySelector("[data-no]").onclick = close;
+    wrap.querySelector("[data-yes]").onclick = () => { close(); onYes(); };
+    wrap.onclick = (e) => { if (e.target === wrap) close(); };
+    wrap.querySelector("[data-yes]").focus();
   }
 
   /* ---------- progress maths ---------- */
@@ -143,16 +156,16 @@
           <div class="small muted">Cards ${s.known}/${s.cards} · Quiz ${s.seen ? s.quizPct + "%" : "–"} · Labs ${s.labsDone}/${s.labs}</div>
           <div class="bar ${s.readiness >= PASS_MARK ? "good" : ""}"><span style="width:${s.readiness}%"></span></div>
         </div>`);
-      el.firstElementChild.onclick = () => (location.hash = "#/flashcards/" + d.id);
+      el.firstElementChild.onclick = () => (location.hash = "#flashcards-" + d.id);
       grid.appendChild(el);
     });
 
     app.querySelector("#reset").onclick = () => {
-      if (confirm("Clear all saved progress?")) {
+      ask("Clear all saved progress?", () => {
         state = defaultState();
         save();
         render();
-      }
+      });
     };
   }
 
@@ -170,7 +183,7 @@
 
     app.innerHTML = "";
     app.appendChild(h(`<h1>Flashcards</h1><p class="sub">Click the card or press Space to flip it. Use ← and → to move between cards.</p>`));
-    app.appendChild(domainChips(fc.domain, (id) => { fc.domain = id; buildDeck(); nav("#/flashcards/" + id); }));
+    app.appendChild(domainChips(fc.domain, (id) => { fc.domain = id; buildDeck(); nav("#flashcards-" + id); }));
 
     const toggles = h(`<div class="row" style="margin-bottom:8px">
       <label class="small muted"><input type="checkbox" id="unknown" ${fc.unknownOnly ? "checked" : ""}> Show only cards I'm still learning</label>
@@ -257,7 +270,7 @@
     if (!qz.set.length) startQuiz();
     app.innerHTML = "";
     app.appendChild(h(`<h1>Practice quiz</h1><p class="sub">Ten random questions, each with an explanation after you answer.</p>`));
-    app.appendChild(domainChips(qz.domain, (id) => { qz.domain = id; startQuiz(); nav("#/quiz/" + id); }));
+    app.appendChild(domainChips(qz.domain, (id) => { qz.domain = id; startQuiz(); nav("#quiz-" + id); }));
 
     if (qz.i >= qz.set.length) {
       const p = pct(qz.score, qz.set.length);
@@ -336,7 +349,7 @@
     ex.result = { score, right, byDomain };
     state.exams.push({ score, at: Date.now() });
     save();
-    if (location.hash.startsWith("#/exam")) viewExam();
+    if (location.hash.startsWith("#exam")) viewExam();
   }
 
   function viewExam() {
@@ -406,7 +419,8 @@
     box.querySelector("#enext").onclick = () => { ex.i++; viewExam(); };
     box.querySelector("#finish").onclick = () => {
       const left = ex.set.length - ex.answers.filter((a) => a !== null).length;
-      if (!left || confirm(`${left} question(s) unanswered. Submit anyway?`)) finishExam();
+      if (!left) finishExam();
+      else ask(`${left} question(s) unanswered. Submit anyway?`, finishExam);
     };
     tick();
   }
@@ -416,7 +430,7 @@
     const domain = param || "all";
     app.innerHTML = "";
     app.appendChild(h(`<h1>Hands-on labs</h1><p class="sub">Exam-style tasks. Do them on a practice cluster (kind, minikube, kubeadm VMs or killercoda) before you open the solution.</p>`));
-    app.appendChild(domainChips(domain, (id) => nav("#/labs/" + id)));
+    app.appendChild(domainChips(domain, (id) => nav("#labs-" + id)));
     DATA.labs.filter((l) => domain === "all" || l.d === domain).forEach((l) => {
       const done = !!state.labs[l.id];
       const el = h(`<details>
@@ -482,7 +496,8 @@
   };
 
   function render() {
-    const [, route = "", param] = location.hash.replace(/^#/, "").split("/");
+    let [route = "", param] = location.hash.replace(/^#/, "").split("-");
+    if (route === "home") route = "";
     keyHandler = null;
     (routes[route] || viewDashboard)(param);
     document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === route));

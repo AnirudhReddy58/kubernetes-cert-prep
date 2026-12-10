@@ -187,3 +187,7 @@ summary::-webkit-details-marker { display: none; }
   .topbar { padding: 10px 14px; gap: 10px; }
   .flashcard { height: 340px; }
 }
+
+/* Confirmation dialog */
+.modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 50; padding: 16px; }
+.modal { max-width: 420px; width: 100%; }
