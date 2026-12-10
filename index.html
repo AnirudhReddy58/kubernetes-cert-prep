@@ -6,6 +6,12 @@
   <title>Kubernetes Certification Prep — KCNA, KCSA, CKAD, CKA, CKS</title>
   <meta name="claude:search" content="A study app for all five CNCF Kubernetes certifications: KCNA, KCSA, CKAD, CKA and CKS. Each has a full lesson course mapped to the official curriculum, flashcards, practice quizzes, a timed mock exam, hands-on labs and a cheat sheet or glossary. Dark interface with progress tracking, like an exam-prep course platform." />
   <link rel="stylesheet" href="css/styles.css" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#0f1420" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="K8s Cert Prep" />
 </head>
 <body>
   <header class="topbar">
@@ -34,5 +40,10 @@
   <script src="js/content-cks.js"></script>
   <script src="js/certs.js"></script>
   <script src="js/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  </script>
 </body>
 </html>

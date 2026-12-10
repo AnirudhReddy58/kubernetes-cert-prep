@@ -23,7 +23,13 @@ Pick a certification in the header. Each one has:
 
 Lessons and questions are shared between certifications where the curricula overlap, so progress on a shared item counts for every certification that uses it. Progress is stored in the browser's `localStorage`.
 
-## Run it
+## Use it
+
+Live site: https://anirudhreddy58.github.io/kubernetes-cert-prep/
+
+It's an installable web app (PWA). In Chrome on Android choose **⋮ → Add to Home screen → Install**; in Safari on iPhone choose **Share → Add to Home Screen**. After the first visit it works offline.
+
+## Run it locally
 
 Open `index.html` in a browser, or serve the folder:
 
