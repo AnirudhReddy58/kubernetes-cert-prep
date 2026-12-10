@@ -252,3 +252,31 @@ summary::-webkit-details-marker { display: none; }
 }
 .tbl code { overflow-wrap: anywhere; }
 @media (max-width: 860px) { .tbl td, .tbl th { overflow-wrap: anywhere; } }
+
+/* Multi-cert */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.cert-pick select {
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 10px; font: inherit; font-weight: 700; cursor: pointer;
+}
+.cert-pick select:focus { outline: 2px solid var(--accent); }
+.facts-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; }
+.facts-row > div { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
+.facts-row span { display: block; color: var(--muted); font-size: 0.75rem; }
+.path { margin-bottom: 18px; }
+.cert-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.cert-card { display: flex; flex-direction: column; }
+.cert-card.current { border-color: var(--accent); }
+.cert-card .btn { align-self: flex-start; margin-top: auto !important; }
+.cert-card .bar { margin-bottom: 14px; }
+.cert-name { font-size: 1.5rem; font-weight: 800; color: var(--accent-2); }
+.facts { padding-left: 18px; color: var(--muted); margin: 6px 0 12px; }
+.topic-list { list-style: none; padding: 0; margin: 10px 0 0; }
+.topic-list li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.topic-list li:first-child { border-top: 0; }
+.topic-list a { color: var(--muted); }
+.topic-list a.lesson-done { color: var(--good); }
+.topic-list .is-done .tick, li.is-done > .tick { background: var(--good); border-color: var(--good); }
+.covers { background: var(--panel); border-left: 3px solid var(--good); padding: 8px 12px; border-radius: 0 8px 8px 0; margin: -6px 0 18px; max-width: 760px; color: var(--muted); }
+.qtext { font-size: 1.12rem; }
+.lesson-body :not(pre) > code { overflow-wrap: anywhere; }
