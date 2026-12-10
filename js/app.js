@@ -19,7 +19,10 @@
   DATA.quiz.forEach((q) => (q.id = idOf("q", q.q)));
 
   /* ---------- persistence ---------- */
-  const defaultState = () => ({ known: {}, quiz: {}, labs: {}, exams: [] });
+  const COURSE = window.CKA_COURSE;
+  const LESSONS = COURSE.lessons;
+
+  const defaultState = () => ({ known: {}, quiz: {}, labs: {}, exams: [], lessons: {} });
   let state;
   try {
     state = Object.assign(defaultState(), JSON.parse(localStorage.getItem(STORE_KEY) || "{}"));
@@ -107,9 +110,13 @@
     const cardPct = pct(known, cards.length);
     const quizPct = pct(right, seen);
     const labPct = pct(labsDone, labs.length);
-    // Readiness: equal blend of cards mastered, quiz accuracy and labs completed.
-    const readiness = Math.round((cardPct + quizPct + labPct) / 3);
-    return { known, cards: cards.length, right, seen, quizPct, labsDone, labs: labs.length, readiness };
+    const lessons = LESSONS.filter((l) => l.m === id);
+    const lessonsDone = lessons.filter((l) => state.lessons[l.id]).length;
+    const lessonPct = pct(lessonsDone, lessons.length);
+    // Readiness: equal blend of lessons read, cards mastered, quiz accuracy and labs completed.
+    const readiness = Math.round((lessonPct + cardPct + quizPct + labPct) / 4);
+    return { known, cards: cards.length, right, seen, quizPct, labsDone, labs: labs.length,
+      lessonsDone, lessons: lessons.length, readiness };
   }
 
   function overall() {
@@ -126,11 +133,22 @@
     const labsDone = DATA.labs.filter((l) => state.labs[l.id]).length;
     const best = state.exams.reduce((m, e) => Math.max(m, e.score), 0);
     const ready = overall();
+    const lessonsDone = LESSONS.filter((l) => state.lessons[l.id]).length;
+    const nextLesson = LESSONS.find((l) => !state.lessons[l.id]);
 
     app.innerHTML = "";
     app.appendChild(h(`
       <h1>Certified Kubernetes Administrator prep</h1>
-      <p class="sub">Flashcards, practice questions, hands-on labs and a timed mock exam, weighted by the CKA curriculum. Your progress is saved in this browser.</p>
+      <p class="sub">A complete course for the CKA: lessons that teach each topic, then flashcards, practice questions, hands-on labs and a timed mock exam to lock it in. Your progress is saved in this browser.</p>
+      <div class="card continue">
+        <div>
+          <div class="stat-label">${nextLesson ? (lessonsDone ? "Continue learning" : "Start the course") : "Course complete"}</div>
+          <h3 style="margin:4px 0">${nextLesson ? esc(nextLesson.title) : "You've finished every lesson. Take the mock exam!"}</h3>
+          <div class="small muted">${lessonsDone}/${LESSONS.length} lessons done${nextLesson ? " · " + esc(moduleOf(nextLesson).name) + " · " + nextLesson.mins + " min" : ""}</div>
+          <div class="bar"><span style="width:${pct(lessonsDone, LESSONS.length)}%"></span></div>
+        </div>
+        <a class="btn" href="${nextLesson ? "#learn-" + nextLesson.id : "#exam"}">${nextLesson ? (lessonsDone ? "Continue →" : "Start lesson 1 →") : "Mock exam →"}</a>
+      </div>
       <div class="grid">
         <div class="card"><div class="stat">${ready}%</div><div class="stat-label">Weighted readiness</div><div class="bar ${ready >= PASS_MARK ? "good" : ""}"><span style="width:${ready}%"></span></div></div>
         <div class="card"><div class="stat">${known}/${DATA.flashcards.length}</div><div class="stat-label">Flashcards mastered</div></div>
@@ -149,14 +167,14 @@
     DATA.domains.forEach((d) => {
       const s = domainStats(d.id);
       const el = h(`
-        <div class="card clickable" title="Study flashcards for this domain">
+        <div class="card clickable" title="Open this module's lessons">
           <span class="weight">${d.weight}%</span>
           <h3>${esc(d.name)}</h3>
           <p class="muted small">${esc(d.summary)}</p>
-          <div class="small muted">Cards ${s.known}/${s.cards} · Quiz ${s.seen ? s.quizPct + "%" : "–"} · Labs ${s.labsDone}/${s.labs}</div>
+          <div class="small muted">Lessons ${s.lessonsDone}/${s.lessons} · Cards ${s.known}/${s.cards} · Quiz ${s.seen ? s.quizPct + "%" : "–"} · Labs ${s.labsDone}/${s.labs}</div>
           <div class="bar ${s.readiness >= PASS_MARK ? "good" : ""}"><span style="width:${s.readiness}%"></span></div>
         </div>`);
-      el.firstElementChild.onclick = () => (location.hash = "#flashcards-" + d.id);
+      el.firstElementChild.onclick = () => (location.hash = "#learn-" + d.id);
       grid.appendChild(el);
     });
 
@@ -166,6 +184,124 @@
         save();
         render();
       });
+    };
+  }
+
+  /* Learn: course overview and lessons */
+  function moduleOf(lesson) { return COURSE.modules.find((m) => m.id === lesson.m); }
+  function lessonBody(lesson) {
+    return lesson.body.replace(/\{\{(\w+)\}\}/g, (_, k) => (COURSE.diagrams && COURSE.diagrams[k]) || "");
+  }
+
+  function viewLearn(param) {
+    const lesson = LESSONS.find((l) => l.id === param);
+    if (lesson) return viewLesson(lesson);
+    const focus = COURSE.modules.find((m) => m.id === param);
+
+    const done = LESSONS.filter((l) => state.lessons[l.id]).length;
+    const mins = LESSONS.reduce((a, l) => a + l.mins, 0);
+    const next = LESSONS.find((l) => !state.lessons[l.id]);
+    app.innerHTML = "";
+    app.appendChild(h(`<h1>Learn</h1>
+      <p class="sub">${LESSONS.length} lessons in ${COURSE.modules.length} modules, about ${Math.round(mins / 60)} hours of reading. Work through them in order. After each module, practise with its flashcards, quiz and labs.</p>
+      <div class="card continue">
+        <div><div class="stat-label">Course progress</div><div class="stat">${done}/${LESSONS.length}</div>
+        <div class="bar ${done === LESSONS.length ? "good" : ""}"><span style="width:${pct(done, LESSONS.length)}%"></span></div></div>
+        ${next ? `<a class="btn" href="#learn-${next.id}">${done ? "Continue" : "Start"}: ${esc(next.title)} →</a>` : `<a class="btn good" href="#exam">Take the mock exam →</a>`}
+      </div>
+      <div id="modules"></div>`));
+
+    const wrap = app.querySelector("#modules");
+    COURSE.modules.forEach((m, mi) => {
+      const ls = LESSONS.filter((l) => l.m === m.id);
+      const md = ls.filter((l) => state.lessons[l.id]).length;
+      const dom = m.domain && DATA.domains.find((d) => d.id === m.domain);
+      const el = h(`<section class="card module" id="mod-${m.id}">
+        <div class="row spread"><h2 style="margin:0">${mi}. ${esc(m.name)}</h2>
+          <span class="row">${dom ? `<span class="weight" style="float:none">${dom.weight}% of exam</span>` : `<span class="tag">Start here</span>`}<span class="tag ${md === ls.length ? "done" : ""}">${md}/${ls.length}</span></span></div>
+        <p class="muted">${esc(m.intro)}</p>
+        <ol class="lesson-list">${ls.map((l) => `<li><a href="#learn-${l.id}" class="${state.lessons[l.id] ? "is-done" : ""}">
+          <span class="tick" aria-hidden="true">${state.lessons[l.id] ? "✓" : ""}</span><span>${esc(l.title)}</span><span class="muted small">${l.mins} min</span></a></li>`).join("")}</ol>
+        ${dom ? `<div class="row small practise"><span class="muted">Practise:</span>
+          <a href="#flashcards-${dom.id}">Flashcards</a><a href="#quiz-${dom.id}">Quiz</a><a href="#labs-${dom.id}">Labs</a></div>` : ""}
+      </section>`);
+      wrap.appendChild(el);
+    });
+    if (focus) {
+      const el = document.getElementById("mod-" + focus.id);
+      if (el) setTimeout(() => el.scrollIntoView({ block: "start" }), 0);
+    }
+  }
+
+  function viewLesson(lesson) {
+    const mod = moduleOf(lesson);
+    const idx = LESSONS.indexOf(lesson);
+    const prev = LESSONS[idx - 1], next = LESSONS[idx + 1];
+    const modLessons = LESSONS.filter((l) => l.m === lesson.m);
+    const pos = modLessons.indexOf(lesson) + 1;
+    const isDone = !!state.lessons[lesson.id];
+    const dom = mod.domain && DATA.domains.find((d) => d.id === mod.domain);
+    const labs = (lesson.labs || []).map((id) => DATA.labs.find((l) => l.id === id)).filter(Boolean);
+
+    app.innerHTML = "";
+    app.appendChild(h(`<div class="lesson-layout">
+      <aside class="lesson-nav">
+        <a href="#learn-${mod.id}" class="small">← ${esc(mod.name)}</a>
+        <ol>${modLessons.map((l) => `<li><a href="#learn-${l.id}" class="${l === lesson ? "current" : ""} ${state.lessons[l.id] ? "is-done" : ""}">
+          <span class="tick" aria-hidden="true">${state.lessons[l.id] ? "✓" : ""}</span>${esc(l.title)}</a></li>`).join("")}</ol>
+      </aside>
+      <article class="lesson">
+        <div class="progress-label"><a href="#learn">Learn</a> / ${esc(mod.name)} · Lesson ${pos} of ${modLessons.length} · ${lesson.mins} min read</div>
+        <h1>${esc(lesson.title)}</h1>
+        <div class="lesson-body">${lessonBody(lesson)}</div>
+        <div class="keys"><h3>Key takeaways</h3><ul>${lesson.keys.map((k) => `<li>${esc(k)}</li>`).join("")}</ul></div>
+        ${lesson.check && lesson.check.length ? `<h2>Check yourself</h2><div id="checks"></div>` : ""}
+        ${dom || labs.length ? `<div class="card practise-box"><h3>Practise this</h3><div class="row">
+          ${labs.map((l) => `<a class="btn secondary" href="#labs-${l.d}">Lab: ${esc(l.title)}</a>`).join("")}
+          ${dom ? `<a class="btn secondary" href="#flashcards-${dom.id}">Flashcards</a><a class="btn secondary" href="#quiz-${dom.id}">Quiz</a>` : ""}
+        </div></div>` : ""}
+        <div class="row spread lesson-foot">
+          ${prev ? `<a class="btn secondary" href="#learn-${prev.id}">← Previous</a>` : "<span></span>"}
+          <div class="row">
+            <button class="btn ${isDone ? "secondary" : "good"}" id="done">${isDone ? "✓ Completed (undo)" : next ? "Mark complete and continue →" : "Mark complete"}</button>
+            ${next && isDone ? `<a class="btn" href="#learn-${next.id}">Next lesson →</a>` : ""}
+          </div>
+        </div>
+      </article></div>`));
+
+    addCopyButtons(app.querySelector(".lesson-body"));
+
+    const checks = app.querySelector("#checks");
+    (lesson.check || []).forEach((q) => {
+      const box = document.createElement("div");
+      box.className = "card check";
+      checks.appendChild(box);
+      let answered = false;
+      renderQuestion(box, q, (chosen, opts) => {
+        if (answered) return;
+        answered = true;
+        const ok = chosen === q.answer;
+        opts.querySelectorAll(".option").forEach((b) => {
+          b.disabled = true;
+          const i = +b.dataset.i;
+          if (i === q.answer) b.classList.add("correct");
+          else if (i === chosen) b.classList.add("wrong");
+        });
+        box.appendChild(h(`<div class="explain"><b>${ok ? "Correct." : "Not quite."}</b> ${esc(q.explain)}</div>`));
+      });
+    });
+
+    app.querySelector("#done").onclick = () => {
+      if (isDone) { delete state.lessons[lesson.id]; save(); viewLesson(lesson); return; }
+      state.lessons[lesson.id] = true;
+      save();
+      if (next) nav("#learn-" + next.id); else nav("#learn");
+      window.scrollTo(0, 0);
+    };
+    keyHandler = (e) => {
+      if (e.target.tagName === "INPUT") return;
+      if (e.key === "ArrowRight" && next) nav("#learn-" + next.id);
+      else if (e.key === "ArrowLeft" && prev) nav("#learn-" + prev.id);
     };
   }
 
@@ -488,6 +624,7 @@
 
   const routes = {
     "": viewDashboard,
+    learn: viewLearn,
     flashcards: viewFlashcards,
     quiz: viewQuiz,
     labs: viewLabs,

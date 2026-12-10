@@ -191,3 +191,64 @@ summary::-webkit-details-marker { display: none; }
 /* Confirmation dialog */
 .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 50; padding: 16px; }
 .modal { max-width: 420px; width: 100%; }
+
+/* Learn */
+.continue { display: flex; gap: 18px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 18px; border-color: var(--accent); }
+.continue > div { flex: 1 1 280px; }
+.continue .btn { text-decoration: none; }
+.module { margin-bottom: 16px; }
+.module h2 { font-size: 1.15rem; }
+.lesson-list { list-style: none; padding: 0; margin: 8px 0 12px; counter-reset: l; }
+.lesson-list li a {
+  display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center;
+  padding: 10px 8px; border-radius: 8px; color: var(--text); text-decoration: none; border-top: 1px solid var(--border);
+}
+.lesson-list li:first-child a { border-top: 0; }
+.lesson-list li a:hover { background: var(--panel-2); }
+.tick {
+  width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border);
+  display: inline-grid; place-items: center; font-size: 0.75rem; color: #fff; flex: none;
+}
+.is-done .tick { background: var(--good); border-color: var(--good); }
+.practise { gap: 14px; }
+.practise a { text-decoration: none; }
+
+.lesson-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
+.lesson-nav { position: sticky; top: 76px; font-size: 0.88rem; }
+.lesson-nav > a { text-decoration: none; display: block; margin-bottom: 10px; }
+.lesson-nav ol { list-style: none; padding: 0; margin: 0; }
+.lesson-nav li a {
+  display: flex; gap: 8px; align-items: flex-start; padding: 7px 8px; border-radius: 8px;
+  color: var(--muted); text-decoration: none; line-height: 1.35;
+}
+.lesson-nav li a:hover { background: var(--panel); color: var(--text); }
+.lesson-nav li a.current { background: var(--panel-2); color: var(--text); }
+.lesson-nav .tick { width: 18px; height: 18px; font-size: 0.65rem; margin-top: 1px; }
+.lesson .progress-label a { color: var(--muted); }
+.lesson h1 { margin: 6px 0 16px; line-height: 1.2; }
+.lesson-body { font-size: 1.02rem; max-width: 760px; }
+.lesson-body h3 { margin: 26px 0 8px; font-size: 1.12rem; color: var(--accent-2); }
+.lesson-body li { margin-bottom: 4px; }
+.tbl { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.93rem; }
+.tbl th, .tbl td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tbl th { color: var(--muted); font-weight: 600; background: var(--panel); }
+.diagram { margin: 18px 0; }
+.diagram svg { width: 100%; height: auto; display: block; font-family: inherit; }
+.diagram figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 6px; }
+.keys { background: rgba(79,140,255,.08); border: 1px solid rgba(79,140,255,.35); border-radius: var(--radius); padding: 14px 18px; margin: 26px 0 8px; max-width: 760px; }
+.keys ul { margin: 6px 0 0; padding-left: 20px; }
+.check { margin-bottom: 12px; max-width: 760px; }
+.practise-box { margin: 20px 0; max-width: 760px; }
+.practise-box .btn { text-decoration: none; }
+.lesson-foot { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border); max-width: 760px; }
+.lesson-foot .btn { text-decoration: none; }
+
+@media (max-width: 860px) {
+  .lesson-layout { grid-template-columns: minmax(0, 1fr); }
+  .lesson-nav { position: static; }
+  .lesson-nav ol { display: none; }
+  .tbl { font-size: 0.85rem; }
+  .tbl th, .tbl td { padding: 6px; }
+}
+.tbl code { overflow-wrap: anywhere; }
+@media (max-width: 860px) { .tbl td, .tbl th { overflow-wrap: anywhere; } }

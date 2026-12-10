@@ -4,6 +4,7 @@ A study app for the **Certified Kubernetes Administrator (CKA)** exam. It's a st
 
 ## Features
 
+- **Learn**: a 26-lesson course in 6 modules, from Kubernetes foundations through every exam domain. Lessons include diagrams, YAML and command examples, key takeaways, self-check questions and links to related practice.
 - **Dashboard**: your readiness score, weighted by the CKA curriculum domains, with progress for each domain.
 - **Flashcards**: 39 cards across all five domains. Flip a card, mark it "Got it" or "Still learning", and filter to the cards you're still learning.
 - **Practice quiz**: 10 random multiple-choice questions, each with an explanation.
@@ -34,6 +35,6 @@ To host it, enable GitHub Pages for the repository.
 
 ## Add content
 
-All questions, cards, labs and commands are in [`js/data.js`](js/data.js). Add an entry to `flashcards`, `quiz`, `labs` or `cheatsheet` with a domain id (`arch`, `workloads`, `network`, `storage` or `trouble`).
+Lessons are in [`js/lessons.js`](js/lessons.js). All questions, cards, labs and commands are in [`js/data.js`](js/data.js). Add an entry to `flashcards`, `quiz`, `labs` or `cheatsheet` with a domain id (`arch`, `workloads`, `network`, `storage` or `trouble`).
 
 > This is a study aid, not affiliated with the CNCF or the Linux Foundation. Check the official curriculum and candidate handbook for current exam details.
